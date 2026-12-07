@@ -5,6 +5,7 @@ import WebKit
 
 struct PlayView: View {
     let game: Game
+    @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -34,6 +35,7 @@ struct PlayView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onAppear { store.markPlayed(game.id) }
     }
 }
 

@@ -1,50 +1,118 @@
 import SwiftUI
 
-// MARK: - 首页
+// MARK: - 按压缩放动效
+
+struct ScaleButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+// MARK: - 点赞按钮（带弹跳动效）
+
+struct LikeButton: View {
+    let liked: Bool
+    let count: Int
+    let action: () -> Void
+
+    @State private var pop = false
+
+    var body: some View {
+        Button(action: {
+            action()
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.4)) {
+                pop = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { pop = false }
+        }) {
+            HStack(spacing: 5) {
+                Image(systemName: liked ? "heart.fill" : "heart")
+                    .font(.system(size: 18))
+                    .foregroundStyle(liked ? .red : .white)
+                    .scaleEffect(pop ? 1.45 : 1.0)
+                Text(formatCount(count))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(liked ? Color.red.opacity(0.25) : Color.white.opacity(0.12))
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - 底部导航
 
 struct ContentView: View {
-    @AppStorage("favIds") private var favIdsString: String = ""
-
-    @State private var searchText = ""
-    @State private var category: GameCategory = .all
+    @EnvironmentObject private var store: Store
+    @State private var tab = 0
     @State private var selectedGame: Game? = nil
     @State private var playingGame: Game? = nil
-    @State private var showFavoritesOnly = false
-    @State private var toast: String? = nil
 
-    private var favIds: Set<String> {
-        Set(favIdsString.split(separator: ",").map(String.init))
+    var body: some View {
+        TabView(selection: $tab) {
+            HomeView(onSelect: { selectedGame = $0 })
+                .tabItem { Label("首页", systemImage: "house.fill") }
+                .tag(0)
+            CategoryView(onSelect: { selectedGame = $0 })
+                .tabItem { Label("分类", systemImage: "square.grid.2x2.fill") }
+                .tag(1)
+            FavoritesView(onSelect: { selectedGame = $0 })
+                .tabItem { Label("收藏", systemImage: "heart.fill") }
+                .tag(2)
+            ProfileView()
+                .tabItem { Label("我的", systemImage: "person.fill") }
+                .tag(3)
+        }
+        .preferredColorScheme(.dark)
+        .tint(.green)
+        .sheet(item: $selectedGame) { game in
+            GameDetailView(game: game) {
+                selectedGame = nil
+                playingGame = game
+            }
+            .environmentObject(store)
+        }
+        .fullScreenCover(item: $playingGame) { game in
+            PlayView(game: game)
+                .environmentObject(store)
+        }
     }
+}
+
+// MARK: - 首页
+
+struct HomeView: View {
+    var onSelect: (Game) -> Void
+
+    @EnvironmentObject private var store: Store
+    @State private var searchText = ""
+    @State private var category: GameCategory = .all
 
     private var filtered: [Game] {
-        var list = GameCatalog.filtered(games: GameCatalog.games, query: searchText, category: category)
-        if showFavoritesOnly {
-            list = list.filter { favIds.contains($0.id) }
-        }
-        return list
+        GameCatalog.filtered(games: GameCatalog.games, query: searchText, category: category)
     }
 
     private var featured: Game { GameCatalog.games[0] }
 
     var body: some View {
         NavigationStack {
-            ZStack(alignment: .bottom) {
-                Color(red: 0.05, green: 0.05, blue: 0.08)
-                    .ignoresSafeArea()
-
+            ZStack {
+                Color(red: 0.05, green: 0.05, blue: 0.08).ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        // 搜索
                         HStack(spacing: 8) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
+                            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                             TextField("搜游戏", text: $searchText)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                             if !searchText.isEmpty {
                                 Button { searchText = "" } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundStyle(.secondary)
+                                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -52,19 +120,17 @@ struct ContentView: View {
                         .background(Color.white.opacity(0.08))
                         .clipShape(RoundedRectangle(cornerRadius: 14))
 
-                        // 精选
-                        if category == .all && searchText.isEmpty && !showFavoritesOnly {
-                            Button { selectedGame = featured } label: {
+                        if category == .all && searchText.isEmpty {
+                            Button { onSelect(featured) } label: {
                                 FeaturedCard(game: featured)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(ScaleButtonStyle())
                         }
 
-                        // 分类
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(GameCategory.allCases) { c in
-                                    Button { category = c } label: {
+                                    Button { withAnimation(.spring(response: 0.3)) { category = c } } label: {
                                         Text(c.rawValue)
                                             .font(.system(size: 14, weight: .semibold))
                                             .padding(.horizontal, 14)
@@ -77,42 +143,26 @@ struct ContentView: View {
                             }
                         }
 
-                        // 收藏开关
-                        HStack {
-                            Text(showFavoritesOnly ? "我的收藏" : "热门游戏")
-                                .font(.system(size: 20, weight: .bold))
-                            Spacer()
-                            Button {
-                                showFavoritesOnly.toggle()
-                            } label: {
-                                Label(showFavoritesOnly ? "全部" : "收藏", systemImage: showFavoritesOnly ? "heart.fill" : "heart")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(showFavoritesOnly ? .red : .secondary)
-                            }
-                        }
+                        Text("热门游戏")
+                            .font(.system(size: 20, weight: .bold))
 
-                        // 游戏网格
                         if filtered.isEmpty {
                             VStack(spacing: 8) {
-                                Image(systemName: "gamecontroller")
-                                    .font(.system(size: 40))
-                                    .foregroundStyle(.secondary)
-                                Text(showFavoritesOnly ? "还没有收藏" : "没有找到相关游戏")
-                                    .foregroundStyle(.secondary)
+                                Image(systemName: "gamecontroller").font(.system(size: 40)).foregroundStyle(.secondary)
+                                Text("没有找到相关游戏").foregroundStyle(.secondary)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 40)
                         } else {
                             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                                 ForEach(filtered) { game in
-                                    Button { selectedGame = game } label: {
-                                        GameCard(game: game, isFav: favIds.contains(game.id)) {
-                                            toggleFav(game)
-                                        }
+                                    Button { onSelect(game) } label: {
+                                        GameCard(game: game)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(ScaleButtonStyle())
                                 }
                             }
+                            .animation(.easeInOut(duration: 0.25), value: filtered.map(\.id))
                         }
                     }
                     .padding(.horizontal, 16)
@@ -123,41 +173,121 @@ struct ContentView: View {
             .navigationTitle("游戏商城")
             .navigationBarTitleDisplayMode(.large)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .sheet(item: $selectedGame) { game in
-                GameDetailView(game: game, isFav: favIds.contains(game.id), onToggleFav: { toggleFav(game) }) {
-                    if game.playable {
-                        selectedGame = nil
-                        playingGame = game
-                    } else {
-                        toast = "「\(game.name)」即将上线，敬请期待"
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { toast = nil }
-                    }
-                }
-            }
-            .fullScreenCover(item: $playingGame) { game in
-                PlayView(game: game)
-            }
-            .overlay(alignment: .top) {
-                if let toast {
-                    Text(toast)
-                        .font(.system(size: 14, weight: .semibold))
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .background(Color.white.opacity(0.92))
-                        .foregroundStyle(.black)
-                        .clipShape(Capsule())
-                        .shadow(radius: 8)
-                        .padding(.top, 8)
-                }
-            }
         }
-        .preferredColorScheme(.dark)
+    }
+}
+
+// MARK: - 分类页
+
+struct CategoryView: View {
+    var onSelect: (Game) -> Void
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(red: 0.05, green: 0.05, blue: 0.08).ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        ForEach(GameCategory.allCases.filter { $0 != .all }) { c in
+                            let games = GameCatalog.games.filter { $0.category == c }
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    Text(c.rawValue).font(.system(size: 19, weight: .bold))
+                                    Text("\(games.count) 款").font(.system(size: 13)).foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 12) {
+                                        ForEach(games) { game in
+                                            Button { onSelect(game) } label: {
+                                                GameCard(game: game)
+                                                    .frame(width: 168)
+                                            }
+                                            .buttonStyle(ScaleButtonStyle())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 30)
+                }
+            }
+            .navigationTitle("分类")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+        }
+    }
+}
+
+// MARK: - 收藏页
+
+struct FavoritesView: View {
+    var onSelect: (Game) -> Void
+
+    @EnvironmentObject private var store: Store
+
+    private var favGames: [Game] {
+        GameCatalog.games.filter { store.favIds.contains($0.id) }
+    }
+    private var likedGames: [Game] {
+        GameCatalog.games.filter { store.likedGameIds.contains($0.id) }
     }
 
-    private func toggleFav(_ game: Game) {
-        var set = favIds
-        if set.contains(game.id) { set.remove(game.id) } else { set.insert(game.id) }
-        favIdsString = set.sorted().joined(separator: ",")
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color(red: 0.05, green: 0.05, blue: 0.08).ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        if favGames.isEmpty && likedGames.isEmpty {
+                            VStack(spacing: 10) {
+                                Image(systemName: "heart").font(.system(size: 44)).foregroundStyle(.secondary)
+                                Text("还没有收藏或点赞")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text("在游戏详情里点爱心收藏，点赞支持你喜欢的游戏")
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 60)
+                        } else {
+                            if !favGames.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("我的收藏").font(.system(size: 19, weight: .bold))
+                                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                                        ForEach(favGames) { game in
+                                            Button { onSelect(game) } label: { GameCard(game: game) }
+                                                .buttonStyle(ScaleButtonStyle())
+                                        }
+                                    }
+                                }
+                            }
+                            if !likedGames.isEmpty {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Text("我点赞的").font(.system(size: 19, weight: .bold))
+                                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                                        ForEach(likedGames) { game in
+                                            Button { onSelect(game) } label: { GameCard(game: game) }
+                                                .buttonStyle(ScaleButtonStyle())
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 30)
+                }
+            }
+            .navigationTitle("收藏")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+        }
     }
 }
 
@@ -165,6 +295,7 @@ struct ContentView: View {
 
 struct FeaturedCard: View {
     let game: Game
+    @State private var float = false
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -174,6 +305,8 @@ struct FeaturedCard: View {
                 Image(systemName: game.icon)
                     .font(.system(size: 110, weight: .bold))
                     .foregroundStyle(.white.opacity(0.25))
+                    .offset(y: float ? -8 : 8)
+                    .animation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true), value: float)
                     .padding(.trailing, 8)
             }
             VStack(alignment: .leading, spacing: 6) {
@@ -183,19 +316,12 @@ struct FeaturedCard: View {
                     .padding(.vertical, 4)
                     .background(Color.black.opacity(0.35))
                     .clipShape(Capsule())
-                Text(game.name)
-                    .font(.system(size: 28, weight: .heavy))
-                Text(game.desc)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(2)
+                Text(game.name).font(.system(size: 28, weight: .heavy))
+                Text(game.desc).font(.system(size: 14)).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
                 HStack(spacing: 6) {
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(.yellow)
-                    Text(String(format: "%.1f", game.rating))
-                        .fontWeight(.semibold)
-                    Text("· \(game.players)人在玩")
-                        .foregroundStyle(.white.opacity(0.8))
+                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                    Text(String(format: "%.1f", game.rating)).fontWeight(.semibold)
+                    Text("· \(game.players)人在玩").foregroundStyle(.white.opacity(0.8))
                 }
                 .font(.system(size: 13))
                 Text("立即游玩")
@@ -211,6 +337,7 @@ struct FeaturedCard: View {
         }
         .frame(maxWidth: .infinity, minHeight: 210)
         .clipShape(RoundedRectangle(cornerRadius: 20))
+        .onAppear { float = true }
     }
 }
 
@@ -218,8 +345,7 @@ struct FeaturedCard: View {
 
 struct GameCard: View {
     let game: Game
-    let isFav: Bool
-    let onToggleFav: () -> Void
+    @EnvironmentObject private var store: Store
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -246,9 +372,9 @@ struct GameCard: View {
                         .font(.system(size: 16, weight: .bold))
                         .lineLimit(1)
                     Spacer()
-                    Button(action: onToggleFav) {
-                        Image(systemName: isFav ? "heart.fill" : "heart")
-                            .foregroundStyle(isFav ? .red : .secondary)
+                    Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.5)) { store.toggleFav(game: game) } } label: {
+                        Image(systemName: store.favIds.contains(game.id) ? "heart.fill" : "heart")
+                            .foregroundStyle(store.favIds.contains(game.id) ? .red : .secondary)
                     }
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
@@ -256,9 +382,7 @@ struct GameCard: View {
                 HStack(spacing: 4) {
                     Text(game.category.rawValue)
                     Text("·")
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.yellow)
+                    Image(systemName: "star.fill").font(.system(size: 10)).foregroundStyle(.yellow)
                     Text(String(format: "%.1f", game.rating))
                     Text("· \(game.players)人")
                 }
@@ -269,81 +393,5 @@ struct GameCard: View {
         }
         .background(Color.white.opacity(0.07))
         .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-}
-
-// MARK: - 游戏详情
-
-struct GameDetailView: View {
-    let game: Game
-    let isFav: Bool
-    let onToggleFav: () -> Void
-    let onPlay: () -> Void
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    ZStack {
-                        LinearGradient(colors: [game.topColor, game.bottomColor], startPoint: .topLeading, endPoint: .bottomTrailing)
-                            .frame(height: 220)
-                        Image(systemName: game.icon)
-                            .font(.system(size: 90, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.9))
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text(game.name)
-                                .font(.system(size: 26, weight: .heavy))
-                            Spacer()
-                            Button(action: onToggleFav) {
-                                Image(systemName: isFav ? "heart.fill" : "heart")
-                                    .font(.system(size: 22))
-                                    .foregroundStyle(isFav ? .red : .secondary)
-                            }
-                            .frame(width: 44, height: 44)
-                            .background(Color.white.opacity(0.08))
-                            .clipShape(Circle())
-                        }
-                        HStack(spacing: 10) {
-                            Label(game.category.rawValue, systemImage: "tag.fill")
-                            Label(String(format: "%.1f", game.rating), systemImage: "star.fill")
-                            Label("\(game.players)人在玩", systemImage: "person.2.fill")
-                        }
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
-                        Text(game.desc)
-                            .font(.system(size: 15))
-                            .foregroundStyle(.white.opacity(0.85))
-                        Button(action: onPlay) {
-                            Text(game.playable ? "开始游戏" : "即将上线")
-                                .font(.system(size: 17, weight: .bold))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(game.playable ? Color.green : Color.white.opacity(0.15))
-                                .foregroundStyle(game.playable ? .black : .secondary)
-                                .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .padding(.top, 6)
-                        if !game.playable {
-                            Text("这个游戏还在制作中，先玩玩贪吃蛇吧。")
-                                .font(.system(size: 13))
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.horizontal, 20)
-                }
-            }
-            .background(Color(red: 0.05, green: 0.05, blue: 0.08))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
-            }
-        }
-        .preferredColorScheme(.dark)
     }
 }
