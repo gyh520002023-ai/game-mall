@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>贪吃蛇</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; background: #0b0f0c; color: #e8f5e9; font-family: -apple-system, "PingFang SC", sans-serif; overflow: hidden; }
+  #app { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 16px; }
+  h1 { font-size: 22px; letter-spacing: 2px; }
+  h1 span { color: #34c759; }
+  #scorebar { display: flex; gap: 24px; font-size: 16px; }
+  #scorebar b { color: #ffd60a; }
+  #wrap { position: relative; width: min(92vw, 360px); aspect-ratio: 1; }
+  canvas { width: 100%; height: 100%; display: block; background: #10160f; border: 2px solid #1f3a24; border-radius: 16px; }
+  #overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(0,0,0,.55); border-radius: 16px; text-align: center; }
+  #overlay.hidden { display: none; }
+  #overlay .big { font-size: 24px; font-weight: 800; }
+  #overlay .small { font-size: 14px; color: #a8d5a2; }
+  button { border: 0; border-radius: 999px; background: #34c759; color: #062b12; font-size: 17px; font-weight: 800; padding: 12px 30px; }
+  button:active { transform: scale(.96); }
+  #pad { display: grid; grid-template-columns: repeat(3, 64px); grid-template-rows: repeat(2, 56px); gap: 8px; }
+  #pad button { background: #1c2b1e; color: #e8f5e9; font-size: 22px; padding: 0; display: flex; align-items: center; justify-content: center; }
+  #pad button:active { background: #34c759; color: #062b12; }
+  #up { grid-column: 2; grid-row: 1; }
+  #left { grid-column: 1; grid-row: 2; }
+  #down { grid-column: 2; grid-row: 2; }
+  #right { grid-column: 3; grid-row: 2; }
+  #tip { font-size: 12px; color: #7fa87a; }
+</style>
+</head>
+<body>
+<div id="app">
+  <h1>贪吃<span>蛇</span></h1>
+  <div id="scorebar"><span>得分 <b id="score">0</b></span><span>最高 <b id="best">0</b></span></div>
+  <div id="wrap">
+    <canvas id="cv" width="400" height="400"></canvas>
+    <div id="overlay">
+      <div class="big" id="ovTitle">准备好了吗？</div>
+      <div class="small" id="ovSub">吃豆变长，别撞墙和自己</div>
+      <button id="startBtn">开始游戏</button>
+    </div>
+  </div>
+  <div id="pad">
+    <button id="up">▲</button>
+    <button id="left">◀</button>
+    <button id="down">▼</button>
+    <button id="right">▶</button>
+  </div>
+  <div id="tip">方向键 / 滑动 / 点按方向盘都能控制</div>
+</div>
+<script>
+(function () {
+  var N = 20, CELL = 20;
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var scoreEl = document.getElementById('score'), bestEl = document.getElementById('best');
+  var overlay = document.getElementById('overlay'), ovTitle = document.getElementById('ovTitle'), ovSub = document.getElementById('ovSub');
+  var startBtn = document.getElementById('startBtn');
+  var best = parseInt(localStorage.getItem('snakeBest') || '0', 10);
+  bestEl.textContent = best;
+  var snake, dir, nextDir, food, score, timer, speed, running;
+
+  function reset() {
+    snake = [{ x: 10, y: 10 }, { x: 9, y: 10 }, { x: 8, y: 10 }];
+    dir = { x: 1, y: 0 }; nextDir = dir;
+    score = 0; speed = 150; running = false;
+    scoreEl.textContent = '0';
+    placeFood();
+    draw();
+  }
+  function placeFood() {
+    while (true) {
+      var f = { x: Math.floor(Math.random() * N), y: Math.floor(Math.random() * N) };
+      if (!snake.some(function (s) { return s.x === f.x && s.y === f.y; })) { food = f; return; }
+    }
+  }
+  function draw() {
+    ctx.fillStyle = '#10160f'; ctx.fillRect(0, 0, 400, 400);
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)'; ctx.lineWidth = 1;
+    for (var i = 1; i < N; i++) {
+      ctx.beginPath(); ctx.moveTo(i * CELL, 0); ctx.lineTo(i * CELL, 400); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, i * CELL); ctx.lineTo(400, i * CELL); ctx.stroke();
+    }
+    ctx.fillStyle = '#ff453a';
+    ctx.beginPath(); ctx.arc(food.x * CELL + 10, food.y * CELL + 10, 8, 0, Math.PI * 2); ctx.fill();
+    snake.forEach(function (s, idx) {
+      ctx.fillStyle = idx === 0 ? '#4ade80' : '#34c759';
+      var r = idx === 0 ? 9 : 8;
+      ctx.beginPath();
+      ctx.roundRect(s.x * CELL + 1, s.y * CELL + 1, CELL - 2, CELL - 2, r);
+      ctx.fill();
+    });
+  }
+  function step() {
+    dir = nextDir;
+    var head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+    if (head.x < 0 || head.y < 0 || head.x >= N || head.y >= N ||
+        snake.some(function (s) { return s.x === head.x && s.y === head.y; })) {
+      return gameOver();
+    }
+    snake.unshift(head);
+    if (head.x === food.x && head.y === food.y) {
+      score += 10;
+      scoreEl.textContent = score;
+      if (score > best) { best = score; bestEl.textContent = best; localStorage.setItem('snakeBest', String(best)); }
+      speed = Math.max(70, speed - 4);
+      placeFood();
+    } else {
+      snake.pop();
+    }
+    draw();
+    timer = setTimeout(step, speed);
+  }
+  function start() {
+    reset();
+    running = true;
+    overlay.classList.add('hidden');
+    clearTimeout(timer);
+    timer = setTimeout(step, speed);
+  }
+  function gameOver() {
+    running = false;
+    clearTimeout(timer);
+    ovTitle.textContent = '游戏结束';
+    ovSub.textContent = '得分 ' + score + '，最高 ' + best;
+    startBtn.textContent = '再来一局';
+    overlay.classList.remove('hidden');
+  }
+  function setDir(x, y) {
+    if (dir.x === -x && dir.y === -y) return;
+    nextDir = { x: x, y: y };
+  }
+  startBtn.addEventListener('click', start);
+  document.getElementById('up').addEventListener('click', function () { setDir(0, -1); });
+  document.getElementById('down').addEventListener('click', function () { setDir(0, 1); });
+  document.getElementById('left').addEventListener('click', function () { setDir(-1, 0); });
+  document.getElementById('right').addEventListener('click', function () { setDir(1, 0); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowUp') setDir(0, -1);
+    else if (e.key === 'ArrowDown') setDir(0, 1);
+    else if (e.key === 'ArrowLeft') setDir(-1, 0);
+    else if (e.key === 'ArrowRight') setDir(1, 0);
+    else if (e.key === ' ' || e.key === 'Enter') { if (!running) start(); }
+  });
+  var tx = 0, ty = 0;
+  cv.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
+  cv.addEventListener('touchend', function (e) {
+    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 1 : -1, 0);
+    else setDir(0, dy > 0 ? 1 : -1);
+  }, { passive: true });
+  reset();
+})();
+</script>
+</body>
+</html>

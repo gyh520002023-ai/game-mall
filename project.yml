@@ -1,0 +1,53 @@
+name: GameMall
+options:
+  bundleIdPrefix: com.benediq
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  GameMall:
+    type: application
+    platform: iOS
+    sources:
+      - GameMall
+    info:
+      path: GameMall/Info.plist
+      properties:
+        CFBundleDisplayName: "游戏商城"
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.benediq.gamemall
+        INFOPLIST_KEY_CFBundleDisplayName: "游戏商城"
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: true
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: true
+        INFOPLIST_KEY_UILaunchStoryboardName: ""
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        GENERATE_INFOPLIST_FILE: true
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+  GameMallTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - GameMallTests
+    dependencies:
+      - target: GameMall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.benediq.gamemall.tests
+        GENERATE_INFOPLIST_FILE: true
+schemes:
+  GameMall:
+    build:
+      targets:
+        GameMall: all
+    test:
+      targets:
+        - GameMallTests

@@ -1,0 +1,36 @@
+name: Build unsigned ipa
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 安装 XcodeGen
+        run: brew install xcodegen
+
+      - name: 编译并打包
+        run: bash build_ipa.sh
+
+      - name: 上传 ipa
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameMall-unsigned-ipa
+          path: build/GameMall-unsigned.ipa
+
+      - name: 运行自动测试
+        timeout-minutes: 20
+        run: |
+          UDID=$(xcrun simctl list devices available | grep -oE '[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27,}' | head -1)
+          echo "Simulator UDID: $UDID"
+          xcodebuild test -project GameMall.xcodeproj -scheme GameMall -destination "id=$UDID" CODE_SIGNING_ALLOWED=NO
+
+      - name: 写入运行摘要
+        if: always()
+        run: echo "GameMall unsigned IPA build finished." >> "$GITHUB_STEP_SUMMARY"
